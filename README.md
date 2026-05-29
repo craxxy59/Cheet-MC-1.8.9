@@ -62,13 +62,9 @@ Le JAR pour **Prism / Forge installé** se trouve dans `build/libs/CheetMC-1.0.0
 | Touche | Action |
 |--------|--------|
 | **Right Shift** | Ouvrir / fermer le ClickGUI |
-| **R** | KillAura |
-| **F** | Fly |
-| **V** | Speed |
-| **B** | Fullbright |
-| **Z** | Sprint (toggle) |
+| **P** | Panic (désactive tous les modules) |
 
-Les modules sans touche par défaut s’activent depuis le ClickGUI.
+Assigne les touches des modules dans le ClickGUI (onglet **Touches**, clic droit sur un module).
 
 ## Modules inclus
 

@@ -7,7 +7,7 @@ import org.lwjgl.input.Keyboard;
 public class SprintModule extends Module {
 
     public SprintModule() {
-        super("Sprint", "Sprint automatique en avançant", Category.MOVEMENT, Keyboard.KEY_Z);
+        super("Sprint", "Sprint automatique en avançant", Category.MOVEMENT, Keyboard.KEY_NONE);
     }
 
     @Override

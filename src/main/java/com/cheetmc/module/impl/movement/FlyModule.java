@@ -10,7 +10,7 @@ public class FlyModule extends Module {
     private final NumberSetting flySpeed = new NumberSetting("Vitesse", 0.6D, 0.2D, 2.0D, 0.1D);
 
     public FlyModule() {
-        super("Fly", "Vol créatif (vanilla)", Category.MOVEMENT, Keyboard.KEY_F);
+        super("Fly", "Vol créatif (vanilla)", Category.MOVEMENT, Keyboard.KEY_NONE);
         addSetting(flySpeed);
     }
 

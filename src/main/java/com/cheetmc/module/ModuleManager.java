@@ -29,9 +29,11 @@ import com.cheetmc.module.impl.movement.SprintModule;
 import com.cheetmc.module.impl.movement.StepModule;
 import com.cheetmc.module.impl.movement.TimerModule;
 import com.cheetmc.module.impl.player.AutoArmorModule;
+import com.cheetmc.module.impl.player.AutoBlockModule;
 import com.cheetmc.module.impl.player.AutoGapModule;
 import com.cheetmc.module.impl.player.AntiFireModule;
 import com.cheetmc.module.impl.player.AutoToolModule;
+import com.cheetmc.module.impl.player.ScaffoldModule;
 import com.cheetmc.module.impl.player.FastBreakModule;
 import com.cheetmc.module.impl.player.FastEatModule;
 import com.cheetmc.module.impl.player.FastPlaceModule;
@@ -92,6 +94,8 @@ public class ModuleManager {
         register(new AutoArmorModule());
         register(new AutoGapModule());
         register(new AntiFireModule());
+        register(new ScaffoldModule());
+        register(new AutoBlockModule());
         // Render
         register(new FullbrightModule());
         register(new ESPModule());

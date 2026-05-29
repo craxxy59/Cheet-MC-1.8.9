@@ -22,7 +22,7 @@ public class KillAuraModule extends Module {
     private long nextAttackDelayMs = 420L;
 
     public KillAuraModule() {
-        super("KillAura", "Attaque auto configurable", Category.COMBAT, Keyboard.KEY_R);
+        super("KillAura", "Attaque auto configurable", Category.COMBAT, Keyboard.KEY_NONE);
         addSetting(range);
         addSetting(fov);
         addSetting(delayMin);

@@ -9,7 +9,7 @@ public class FullbrightModule extends Module {
     private float previousGamma;
 
     public FullbrightModule() {
-        super("Fullbright", "Luminosité maximale (gamma)", Category.RENDER, Keyboard.KEY_B);
+        super("Fullbright", "Luminosité maximale (gamma)", Category.RENDER, Keyboard.KEY_NONE);
     }
 
     @Override

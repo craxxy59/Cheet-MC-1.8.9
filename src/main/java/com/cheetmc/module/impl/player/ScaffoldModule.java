@@ -7,104 +7,213 @@ import com.cheetmc.setting.NumberSetting;
 import com.cheetmc.util.Timer;
 import net.minecraft.block.Block;
 import net.minecraft.block.state.IBlockState;
+import net.minecraft.client.Minecraft;
 import net.minecraft.item.ItemBlock;
 import net.minecraft.item.ItemStack;
+import net.minecraft.client.settings.KeyBinding;
 import net.minecraft.network.play.client.C0APacketAnimation;
+import net.minecraft.network.play.client.C0BPacketEntityAction;
 import net.minecraft.util.BlockPos;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.MathHelper;
 import net.minecraft.util.Vec3;
+import net.minecraftforge.fml.relauncher.ReflectionHelper;
 import org.lwjgl.input.Keyboard;
 
 public class ScaffoldModule extends Module {
 
-    private final NumberSetting delay = new NumberSetting("Delai ms", 50.0D, 0.0D, 200.0D, 10.0D);
+    private final NumberSetting delay = new NumberSetting("Delai ms", 0.0D, 0.0D, 150.0D, 10.0D);
     private final BooleanSetting rotate = new BooleanSetting("Rotation", true);
+    private final BooleanSetting rotateSilent = new BooleanSetting("Rotation silencieuse", true);
     private final BooleanSetting tower = new BooleanSetting("Tower", false);
+    private final BooleanSetting keepSlot = new BooleanSetting("Garder slot", true);
+    private final BooleanSetting sneakDescend = new BooleanSetting("Sneak descente", true);
+    private final BooleanSetting sneakEdgeOnly = new BooleanSetting("Sneak au bord", false);
 
     private final Timer placeTimer = new Timer();
+    private float serverYaw;
+    private float serverPitch;
+    private boolean sneakPacketActive;
 
     public ScaffoldModule() {
         super("Scaffold", "Pose des blocs sous tes pieds / devant", Category.PLAYER, Keyboard.KEY_NONE);
         addSetting(delay);
         addSetting(rotate);
+        addSetting(rotateSilent);
         addSetting(tower);
+        addSetting(keepSlot);
+        addSetting(sneakDescend);
+        addSetting(sneakEdgeOnly);
+    }
+
+    @Override
+    protected void onEnable() {
+        if (mc().thePlayer != null) {
+            serverYaw = mc().thePlayer.rotationYaw;
+            serverPitch = mc().thePlayer.rotationPitch;
+        }
+    }
+
+    @Override
+    protected void onDisable() {
+        setSneakActive(false);
     }
 
     @Override
     public void onTick() {
-        if (mc().currentScreen != null || mc().thePlayer == null) {
+        if (mc().currentScreen != null || mc().thePlayer == null || mc().theWorld == null) {
             return;
         }
 
-        if (tower.getValue() && mc().gameSettings.keyBindJump.isKeyDown()) {
-            placeTower();
+        resetRightClickDelay();
+
+        boolean towerMode = tower.getValue() && mc().gameSettings.keyBindJump.isKeyDown();
+        setSneakActive(shouldSneak(towerMode));
+
+        if (towerMode) {
+            tryPlace(getUnderFeet());
+            restoreView();
             return;
         }
 
-        if (mc().thePlayer.onGround && mc().thePlayer.moveForward == 0 && mc().thePlayer.moveStrafing == 0) {
-            return;
+        BlockPos target = getUnderFeet();
+        if (!mc().theWorld.isAirBlock(target)) {
+            target = getAheadTarget();
         }
 
-        BlockPos target = getTargetPosition();
-        if (target == null) {
-            return;
+        if (target != null) {
+            tryPlace(target);
         }
 
-        placeBlock(target);
+        restoreView();
     }
 
-    private BlockPos getTargetPosition() {
-        BlockPos under = new BlockPos(mc().thePlayer.posX, mc().thePlayer.posY - 1.0D, mc().thePlayer.posZ);
-        if (canPlaceAt(under)) {
-            return under;
+    private boolean shouldSneak(boolean towerMode) {
+        if (towerMode) {
+            return false;
+        }
+        if (sneakEdgeOnly.getValue()) {
+            return isAtEdge();
+        }
+        return sneakDescend.getValue();
+    }
+
+    /** Bord de bloc : vide devant aux pieds (même logique qu'Eagle). */
+    private boolean isAtEdge() {
+        if (mc().theWorld.isAirBlock(getUnderFeet())) {
+            return true;
         }
 
+        double mx;
+        double mz;
+        float yawRad = (float) Math.toRadians(mc().thePlayer.rotationYaw);
+        float forward = mc().thePlayer.moveForward;
+        float strafe = mc().thePlayer.moveStrafing;
+
+        if (forward != 0.0F || strafe != 0.0F) {
+            mx = -MathHelper.sin(yawRad) * forward + MathHelper.cos(yawRad) * strafe;
+            mz = MathHelper.cos(yawRad) * forward + MathHelper.sin(yawRad) * strafe;
+            double len = Math.sqrt(mx * mx + mz * mz);
+            if (len < 0.01D) {
+                return false;
+            }
+            mx /= len;
+            mz /= len;
+        } else {
+            mx = -MathHelper.sin(yawRad);
+            mz = MathHelper.cos(yawRad);
+        }
+
+        for (double dist = 0.25D; dist <= 0.55D; dist += 0.1D) {
+            BlockPos edge = new BlockPos(
+                    mc().thePlayer.posX + mx * dist,
+                    mc().thePlayer.posY - 1.0D,
+                    mc().thePlayer.posZ + mz * dist
+            );
+            if (mc().theWorld.isAirBlock(edge)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void setSneakActive(boolean active) {
+
+        int sneakKey = mc().gameSettings.keyBindSneak.getKeyCode();
+
+        if (active) {
+            KeyBinding.setKeyBindState(sneakKey, true);
+            mc().thePlayer.setSneaking(true);
+            if (!sneakPacketActive) {
+                mc().thePlayer.sendQueue.addToSendQueue(
+                        new C0BPacketEntityAction(mc().thePlayer, C0BPacketEntityAction.Action.START_SNEAKING)
+                );
+                sneakPacketActive = true;
+            }
+            return;
+        }
+
+        if (!sneakPacketActive) {
+            return;
+        }
+
+        if (!Keyboard.isKeyDown(sneakKey)) {
+            KeyBinding.setKeyBindState(sneakKey, false);
+            mc().thePlayer.setSneaking(false);
+            mc().thePlayer.sendQueue.addToSendQueue(
+                    new C0BPacketEntityAction(mc().thePlayer, C0BPacketEntityAction.Action.STOP_SNEAKING)
+            );
+        }
+        sneakPacketActive = false;
+    }
+
+    private BlockPos getUnderFeet() {
+        return new BlockPos(
+                MathHelper.floor_double(mc().thePlayer.posX),
+                MathHelper.floor_double(mc().thePlayer.posY) - 1,
+                MathHelper.floor_double(mc().thePlayer.posZ)
+        );
+    }
+
+    private BlockPos getAheadTarget() {
         float yaw = mc().thePlayer.rotationYaw;
         float forward = mc().thePlayer.moveForward;
         float strafe = mc().thePlayer.moveStrafing;
-        if (forward == 0 && strafe == 0) {
+
+        if (forward == 0.0F && strafe == 0.0F) {
             return null;
         }
 
-        double rad = Math.toRadians(yaw + 90.0F);
-        double mx = forward * Math.cos(rad) + strafe * Math.sin(rad);
-        double mz = forward * Math.sin(rad) - strafe * Math.cos(rad);
-        double len = Math.sqrt(mx * mx + mz * mz);
-        if (len < 0.01D) {
-            return null;
+        float direction = yaw;
+        if (forward != 0.0F) {
+            if (strafe > 0.0F) {
+                direction += forward > 0.0F ? -45.0F : 45.0F;
+            } else if (strafe < 0.0F) {
+                direction += forward > 0.0F ? 45.0F : -45.0F;
+            }
+            if (forward < 0.0F) {
+                direction += 180.0F;
+            }
+        } else if (strafe > 0.0F) {
+            direction -= 90.0F;
+        } else if (strafe < 0.0F) {
+            direction += 90.0F;
         }
-        mx /= len;
-        mz /= len;
 
-        BlockPos ahead = new BlockPos(
-                mc().thePlayer.posX + mx * 0.6D,
-                mc().thePlayer.posY - 1.0D,
-                mc().thePlayer.posZ + mz * 0.6D
-        );
-        if (canPlaceAt(ahead)) {
-            return ahead;
-        }
-        return null;
+        float rad = (float) Math.toRadians(direction);
+        int offsetX = MathHelper.floor_double(-MathHelper.sin(rad));
+        int offsetZ = MathHelper.floor_double(MathHelper.cos(rad));
+
+        return getUnderFeet().add(offsetX, 0, offsetZ);
     }
 
-    private void placeTower() {
-        BlockPos under = new BlockPos(mc().thePlayer.posX, mc().thePlayer.posY - 1.0D, mc().thePlayer.posZ);
-        placeBlock(under);
-    }
-
-    private boolean canPlaceAt(BlockPos pos) {
-        if (!mc().theWorld.isAirBlock(pos)) {
-            return false;
-        }
-        BlockPos below = pos.down();
-        IBlockState belowState = mc().theWorld.getBlockState(below);
-        Block belowBlock = belowState.getBlock();
-        return belowBlock != null && belowBlock.getMaterial().isSolid() && belowBlock.isFullCube();
-    }
-
-    private void placeBlock(BlockPos pos) {
+    private void tryPlace(BlockPos targetPos) {
         if (!placeTimer.hasElapsed((long) delay.getValue().doubleValue())) {
+            return;
+        }
+
+        PlaceInfo info = findPlaceInfo(targetPos);
+        if (info == null) {
             return;
         }
 
@@ -113,69 +222,148 @@ public class ScaffoldModule extends Module {
             return;
         }
 
-        EnumFacing facing = EnumFacing.UP;
-        BlockPos placeAgainst = pos.down();
-        if (!mc().theWorld.isAirBlock(placeAgainst)) {
-            facing = EnumFacing.UP;
-        } else {
-            for (EnumFacing side : EnumFacing.HORIZONTALS) {
-                BlockPos neighbor = pos.offset(side);
-                if (!mc().theWorld.isAirBlock(neighbor)) {
-                    placeAgainst = neighbor;
-                    facing = side.getOpposite();
-                    break;
-                }
-            }
+        ItemStack stack = mc().thePlayer.inventory.mainInventory[slot];
+        if (stack == null || !(stack.getItem() instanceof ItemBlock)) {
+            return;
+        }
+
+        ItemBlock itemBlock = (ItemBlock) stack.getItem();
+        if (!itemBlock.canPlaceBlockOnSide(mc().theWorld, info.placeAgainst, info.clickFace, mc().thePlayer, stack)) {
+            return;
         }
 
         if (rotate.getValue()) {
-            float[] rotations = getRotations(placeAgainst, facing);
-            mc().thePlayer.rotationYaw = rotations[0];
-            mc().thePlayer.rotationPitch = rotations[1];
+            float[] rots = getRotations(info.hitVec);
+            if (rotateSilent.getValue()) {
+                serverYaw = mc().thePlayer.rotationYaw;
+                serverPitch = mc().thePlayer.rotationPitch;
+            }
+            mc().thePlayer.rotationYaw = rots[0];
+            mc().thePlayer.rotationPitch = rots[1];
+        } else if (sneakDescend.getValue()) {
+            mc().thePlayer.rotationPitch = 78.0F;
         }
 
-        int prev = mc().thePlayer.inventory.currentItem;
+        int prevSlot = mc().thePlayer.inventory.currentItem;
         mc().thePlayer.inventory.currentItem = slot;
-        ItemStack stack = mc().thePlayer.inventory.getCurrentItem();
-
-        Vec3 hit = new Vec3(
-                placeAgainst.getX() + 0.5D + facing.getFrontOffsetX() * 0.5D,
-                placeAgainst.getY() + 0.5D + facing.getFrontOffsetY() * 0.5D,
-                placeAgainst.getZ() + 0.5D + facing.getFrontOffsetZ() * 0.5D
-        );
 
         if (mc().playerController.onPlayerRightClick(
-                mc().thePlayer, mc().theWorld, stack, placeAgainst, facing, hit)) {
+                mc().thePlayer,
+                mc().theWorld,
+                stack,
+                info.placeAgainst,
+                info.clickFace,
+                info.hitVec
+        )) {
+            mc().thePlayer.swingItem();
             mc().thePlayer.sendQueue.addToSendQueue(new C0APacketAnimation());
             placeTimer.reset();
         }
 
-        mc().thePlayer.inventory.currentItem = prev;
+        if (!keepSlot.getValue()) {
+            mc().thePlayer.inventory.currentItem = prevSlot;
+        }
     }
 
-    private float[] getRotations(BlockPos pos, EnumFacing facing) {
-        double x = pos.getX() + 0.5D - facing.getFrontOffsetX() * 0.5D;
-        double y = pos.getY() + 0.5D - facing.getFrontOffsetY() * 0.5D;
-        double z = pos.getZ() + 0.5D - facing.getFrontOffsetZ() * 0.5D;
-        double dx = x - mc().thePlayer.posX;
-        double dy = y - (mc().thePlayer.posY + mc().thePlayer.getEyeHeight());
-        double dz = z - mc().thePlayer.posZ;
-        double dist = MathHelper.sqrt_double(dx * dx + dz * dz);
+    private void restoreView() {
+        if (rotate.getValue() && rotateSilent.getValue()) {
+            mc().thePlayer.rotationYaw = serverYaw;
+            mc().thePlayer.rotationPitch = serverPitch;
+        }
+    }
+
+    /**
+     * Pour placer un bloc dans {@code airPos}, on clique une face d'un bloc solide voisin.
+     */
+    private PlaceInfo findPlaceInfo(BlockPos airPos) {
+        if (!mc().theWorld.isAirBlock(airPos)) {
+            return null;
+        }
+
+        EnumFacing[] order = {
+                EnumFacing.DOWN,
+                EnumFacing.NORTH,
+                EnumFacing.SOUTH,
+                EnumFacing.EAST,
+                EnumFacing.WEST,
+                EnumFacing.UP
+        };
+
+        for (EnumFacing face : order) {
+            BlockPos neighbor = airPos.offset(face);
+            if (!isSolid(neighbor)) {
+                continue;
+            }
+
+            EnumFacing clickFace = face.getOpposite();
+            Vec3 hit = new Vec3(
+                    neighbor.getX() + 0.5D + clickFace.getFrontOffsetX() * 0.5D,
+                    neighbor.getY() + 0.5D + clickFace.getFrontOffsetY() * 0.5D,
+                    neighbor.getZ() + 0.5D + clickFace.getFrontOffsetZ() * 0.5D
+            );
+            return new PlaceInfo(neighbor, clickFace, hit);
+        }
+        return null;
+    }
+
+    private boolean isSolid(BlockPos pos) {
+        IBlockState state = mc().theWorld.getBlockState(pos);
+        Block block = state.getBlock();
+        if (block == null || block.getMaterial().isReplaceable()) {
+            return false;
+        }
+        return block.isFullCube() || block.isBlockNormalCube();
+    }
+
+    private float[] getRotations(Vec3 hit) {
+        double dx = hit.xCoord - mc().thePlayer.posX;
+        double dy = hit.yCoord - (mc().thePlayer.posY + mc().thePlayer.getEyeHeight());
+        double dz = hit.zCoord - mc().thePlayer.posZ;
+        double dist = Math.sqrt(dx * dx + dz * dz);
         float yaw = (float) (Math.atan2(dz, dx) * 180.0D / Math.PI) - 90.0F;
         float pitch = (float) -(Math.atan2(dy, dist) * 180.0D / Math.PI);
-        return new float[]{yaw, pitch};
+        return new float[]{yaw, MathHelper.clamp_float(pitch, 82.0F, 90.0F)};
     }
 
     private int findBlockSlot() {
+        int best = -1;
+        int bestCount = -1;
         for (int i = 0; i < 9; i++) {
             ItemStack stack = mc().thePlayer.inventory.mainInventory[i];
-            if (stack != null && stack.getItem() instanceof ItemBlock) {
-                Block block = ((ItemBlock) stack.getItem()).getBlock();
-                if (block != null && block.isFullCube()) {
-                    return i;
-                }
+            if (stack == null || !(stack.getItem() instanceof ItemBlock)) {
+                continue;
+            }
+            Block block = ((ItemBlock) stack.getItem()).getBlock();
+            if (block == null || !block.isFullCube()) {
+                continue;
+            }
+            if (stack.stackSize > bestCount) {
+                bestCount = stack.stackSize;
+                best = i;
             }
         }
-        return -1;
+        return best;
+    }
+
+    private void resetRightClickDelay() {
+        try {
+            ReflectionHelper.setPrivateValue(
+                    Minecraft.class, mc(), 0,
+                    "rightClickDelayTimer", "field_71467_ac"
+            );
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static final class PlaceInfo {
+        private final BlockPos placeAgainst;
+        private final EnumFacing clickFace;
+        private final Vec3 hitVec;
+
+        private PlaceInfo(BlockPos placeAgainst, EnumFacing clickFace, Vec3 hitVec) {
+            this.placeAgainst = placeAgainst;
+            this.clickFace = clickFace;
+            this.hitVec = hitVec;
+        }
     }
 }
