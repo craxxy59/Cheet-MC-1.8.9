@@ -8,12 +8,21 @@ import net.minecraft.init.Blocks;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemBlock;
 import net.minecraft.item.ItemStack;
+import net.minecraft.util.MovingObjectPosition;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.entity.player.PlayerInteractEvent;
+import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import org.lwjgl.input.Keyboard;
+import org.lwjgl.input.Mouse;
 
 public class BlokEchellesModule extends Module {
 
     private final BooleanSetting onlyFullBlocks = new BooleanSetting("Blocs pleins seulement", true);
 
+    private boolean registered;
+    private boolean wasRightMouseDown;
+    private boolean clickStartedWithBlock;
+    private int switchCooldown;
     private int prevStackSize = -1;
     private int prevSlot = -1;
 
@@ -24,57 +33,121 @@ public class BlokEchellesModule extends Module {
 
     @Override
     protected void onEnable() {
+        registerBus();
         resetTrack();
     }
 
     @Override
     protected void onDisable() {
+        unregisterBus();
         resetTrack();
     }
 
     @Override
     public void onTick() {
-        if (mc().thePlayer == null || mc().currentScreen != null) {
-            resetTrack();
+        if (!isEnabled() || mc().thePlayer == null || mc().currentScreen != null) {
+            resetMouseTrack();
             return;
         }
 
+        if (switchCooldown > 0) {
+            switchCooldown--;
+            if (switchCooldown == 0) {
+                switchToLadderSlot();
+            }
+        }
+
+        trackStackPlace();
+        trackRightClickRelease();
+    }
+
+    @SubscribeEvent
+    public void onPlayerInteract(PlayerInteractEvent event) {
+        if (!isEnabled() || mc().thePlayer == null || event.entityPlayer != mc().thePlayer) {
+            return;
+        }
+        if (!event.world.isRemote) {
+            return;
+        }
+        if (event.action != PlayerInteractEvent.Action.RIGHT_CLICK_BLOCK
+                && event.action != PlayerInteractEvent.Action.RIGHT_CLICK_AIR) {
+            return;
+        }
+        if (!isValidBlockStack(event.entityPlayer.getHeldItem())) {
+            return;
+        }
+        if (event.action == PlayerInteractEvent.Action.RIGHT_CLICK_BLOCK
+                && mc().objectMouseOver != null
+                && mc().objectMouseOver.typeOfHit != MovingObjectPosition.MovingObjectType.BLOCK) {
+            return;
+        }
+        scheduleLadderSwitch();
+    }
+
+    private void trackRightClickRelease() {
+        boolean rightDown = Mouse.isButtonDown(1);
+
+        if (rightDown && isValidBlockStack(mc().thePlayer.getHeldItem())) {
+            clickStartedWithBlock = true;
+        }
+
+        if (wasRightMouseDown && !rightDown && clickStartedWithBlock) {
+            scheduleLadderSwitch();
+            clickStartedWithBlock = false;
+        }
+
+        wasRightMouseDown = rightDown;
+    }
+
+    private void trackStackPlace() {
         int slot = mc().thePlayer.inventory.currentItem;
         ItemStack held = mc().thePlayer.getHeldItem();
 
-        if (held == null || !(held.getItem() instanceof ItemBlock) || !isBridgeBlock((ItemBlock) held.getItem())) {
-            resetTrack();
+        if (!isValidBlockStack(held)) {
+            prevStackSize = -1;
+            prevSlot = -1;
             return;
         }
 
         int size = held.stackSize;
         if (prevSlot == slot && prevStackSize > 0 && size < prevStackSize) {
-            switchToLadderSlot();
+            scheduleLadderSwitch();
         }
 
         prevSlot = slot;
         prevStackSize = size;
     }
 
-    private boolean isBridgeBlock(ItemBlock itemBlock) {
-        Block block = itemBlock.getBlock();
+    private void scheduleLadderSwitch() {
+        if (switchCooldown > 0) {
+            return;
+        }
+        switchCooldown = 1;
+    }
+
+    private void switchToLadderSlot() {
+        int ladderSlot = findLadderSlot();
+        if (ladderSlot < 0) {
+            return;
+        }
+        mc().thePlayer.inventory.currentItem = ladderSlot;
+        prevSlot = ladderSlot;
+        ItemStack ladder = mc().thePlayer.getHeldItem();
+        prevStackSize = ladder != null ? ladder.stackSize : -1;
+    }
+
+    private boolean isValidBlockStack(ItemStack stack) {
+        if (stack == null || !(stack.getItem() instanceof ItemBlock)) {
+            return false;
+        }
+        Block block = ((ItemBlock) stack.getItem()).getBlock();
         if (block == null || block == Blocks.ladder) {
             return false;
         }
         if (!onlyFullBlocks.getValue()) {
             return true;
         }
-        return block.isFullCube();
-    }
-
-    private void switchToLadderSlot() {
-        int ladderSlot = findLadderSlot();
-        if (ladderSlot >= 0) {
-            mc().thePlayer.inventory.currentItem = ladderSlot;
-            prevSlot = ladderSlot;
-            ItemStack ladder = mc().thePlayer.getHeldItem();
-            prevStackSize = ladder != null ? ladder.stackSize : -1;
-        }
+        return block.isFullCube() || block.isBlockNormalCube();
     }
 
     private int findLadderSlot() {
@@ -88,8 +161,29 @@ public class BlokEchellesModule extends Module {
         return -1;
     }
 
+    private void registerBus() {
+        if (!registered) {
+            MinecraftForge.EVENT_BUS.register(this);
+            registered = true;
+        }
+    }
+
+    private void unregisterBus() {
+        if (registered) {
+            MinecraftForge.EVENT_BUS.unregister(this);
+            registered = false;
+        }
+    }
+
     private void resetTrack() {
         prevStackSize = -1;
         prevSlot = -1;
+        switchCooldown = 0;
+        resetMouseTrack();
+    }
+
+    private void resetMouseTrack() {
+        wasRightMouseDown = false;
+        clickStartedWithBlock = false;
     }
 }
