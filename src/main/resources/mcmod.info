@@ -1,0 +1,16 @@
+[
+{
+  "modid": "cheetmc",
+  "name": "CheetMC",
+  "description": "Client utilitaire Minecraft 1.8.9 — modules, ClickGUI, raccourcis.",
+  "version": "${version}",
+  "mcversion": "${mcversion}",
+  "url": "",
+  "updateUrl": "",
+  "authorList": ["CheetMC"],
+  "credits": "",
+  "logoFile": "",
+  "screenshots": [],
+  "dependencies": []
+}
+]

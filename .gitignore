@@ -1,0 +1,16 @@
+# Gradle / Forge
+.gradle/
+build/
+run/
+eclipse/
+.idea/
+*.iml
+out/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+logs/
+*.log
