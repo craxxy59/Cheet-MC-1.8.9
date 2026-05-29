@@ -33,6 +33,7 @@ import com.cheetmc.module.impl.player.AutoBlockModule;
 import com.cheetmc.module.impl.player.AutoGapModule;
 import com.cheetmc.module.impl.player.AntiFireModule;
 import com.cheetmc.module.impl.player.AutoToolModule;
+import com.cheetmc.module.impl.player.BlokEchellesModule;
 import com.cheetmc.module.impl.player.ScaffoldModule;
 import com.cheetmc.module.impl.player.FastBreakModule;
 import com.cheetmc.module.impl.player.FastEatModule;
@@ -95,6 +96,7 @@ public class ModuleManager {
         register(new AutoGapModule());
         register(new AntiFireModule());
         register(new ScaffoldModule());
+        register(new BlokEchellesModule());
         register(new AutoBlockModule());
         // Render
         register(new FullbrightModule());
